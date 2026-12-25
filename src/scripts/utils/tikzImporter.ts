@@ -1,7 +1,14 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import { evaluateTikzMath, readTikzGroup, splitTikzOptions } from "./tikzMath"
 import { prepareTikz } from "./tikzPreprocessor"
 import { collectTikzColors, resolveTikzColor } from "./tikzColors"
+import { decodeEnAmpText, encodeEnAmpText, enAmpOutputPlusCommand } from "./tikzBuilder"
 import { TikzStyles } from "./tikzStyles"
 import {
 	ArrowTip,
@@ -11,6 +18,8 @@ import {
 	EnvironmentVariableController,
 	MainController,
 	PathLabel,
+	TransformerWindings,
+	transformerWindingPositions,
 	strokeStyleChoices,
 	TextAlign,
 	TextJustify,
@@ -21,9 +30,11 @@ import {
 } from "../internal"
 
 type StyleHints = {
+	bipoleScale: number
 	voltageConvention: string
 	americanVoltages: boolean
 	europeanVoltages: boolean
+	americanCurrents: boolean
 	americanResistors: boolean
 	europeanResistors: boolean
 	cuteInductors: boolean
@@ -62,6 +73,8 @@ type ParsedTo = {
 	optionCandidates: string[]
 	poles: { start?: string; end?: string }
 	label?: PathLabel
+	innerText?: string
+	windings?: TransformerWindings
 	voltage?: VoltageLabel
 	current?: any
 	scale?: number
@@ -384,9 +397,11 @@ function extractCommands(source: string, environmentOptions: string[], initialSt
 function defaultStyleHints(): StyleHints {
 	const settings = EnvironmentVariableController.instance.getGlobalSettings()
 	return {
+		bipoleScale: 1,
 		voltageConvention: settings.voltageConvention,
 		americanVoltages: settings.voltages == "american",
 		europeanVoltages: settings.voltages == "european",
+		americanCurrents: false,
 		americanResistors: true,
 		europeanResistors: false,
 		cuteInductors: true,
@@ -399,18 +414,40 @@ function applyStyleTokens(tokens: string[], hints: StyleHints): StyleHints {
 	const result = { ...hints }
 	for (const token of tokens) {
 		const { key, value } = splitKeyValue(token)
+		if (["bipoles/length", "/tikz/circuitikz/bipoles/length"].includes(normalizeOptionKey(key)) && value) {
+			const length = parseDimension(value)
+			if (length != null && length > 0) result.bipoleScale = length / 1.4
+			else pushWarning(importContext.warnings, "无法恢复 bipoles/length：" + value)
+		}
 		if (normalizeOptionKey(key) == "voltagedir" && ["old", "noold", "RP", "EF"].includes(value?.trim()))
 			result.voltageConvention = value.trim()
 		switch (normalizeName(token)) {
 			case "american":
+				result.americanCurrents = true
+				result.americanResistors = true
+				result.europeanResistors = false
+				result.americanInductors = true
+				result.europeanInductors = result.cuteInductors = false
+				// Circuitikz's combined preset sets all conventions.
 			case "americanvoltages":
 				result.americanVoltages = true
 				result.europeanVoltages = false
 				break
 			case "european":
+				result.americanCurrents = false
+				result.europeanResistors = true
+				result.americanResistors = false
+				result.europeanInductors = true
+				result.americanInductors = result.cuteInductors = false
 			case "europeanvoltages":
 				result.europeanVoltages = true
 				result.americanVoltages = false
+				break
+			case "americancurrents":
+				result.americanCurrents = true
+				break
+			case "europeancurrents":
+				result.americanCurrents = false
 				break
 			case "americanresistor":
 			case "americanresistors":
@@ -469,11 +506,11 @@ function resolvePathSymbol(name: string, hints: StyleHints): ComponentSymbol | n
 			alias = "european resistor"
 			break
 		case "vr":
-			alias = "variable american resistor"
+			alias = hints.europeanResistors ? "variable european resistor" : "variable american resistor"
 			break
 		case "pr":
 		case "potentiometer":
-			alias = "american potentiometer"
+			alias = hints.europeanResistors ? "european potentiometer" : "american potentiometer"
 			break
 		case "c":
 			alias = "capacitor"
@@ -561,13 +598,13 @@ function resolvePathSymbol(name: string, hints: StyleHints): ComponentSymbol | n
 			alias = hints.americanVoltages ? "american voltage source" : "european voltage source"
 			break
 		case "i":
-			alias = hints.americanVoltages ? "american current source" : "european current source"
+			alias = hints.americanCurrents ? "american current source" : "european current source"
 			break
 		case "sv":
-			alias = "european controlled voltage source"
+			alias = "sinusoidal voltage source"
 			break
 		case "si":
-			alias = "european controlled current source"
+			alias = "sinusoidal current source"
 			break
 		case "cv":
 		case "cvsourceeu":
@@ -1074,6 +1111,7 @@ function parseToOptions(
 		arrows: {},
 	}
 	hints = applyStyleTokens(optionTokens, hints)
+	if (hints.bipoleScale !== 1) result.scale = hints.bipoleScale
 	const nameCandidates: string[] = []
 	let currentModifiers: string | undefined
 	let pendingLabelDistance: SVG.Number | undefined
@@ -1154,6 +1192,15 @@ function parseToOptions(
 			continue
 		}
 
+		if (normalizedKey == "t") {
+			result.innerText = stripOuterBraces(value)
+			continue
+		}
+		if (normalizedKey === "prim" || normalizedKey === "sec" || normalizedKey === "tert") {
+			const connection = stripOuterBraces(value)
+			if (connection === "wye" || connection === "delta") (result.windings ??= {})[normalizedKey] = connection
+			continue
+		}
 		if (normalizedKey == "l" || normalizedKey == "l_" || normalizedKey == "l^") {
 			result.label = {
 				value: extractLabelValue(value),
@@ -1236,7 +1283,7 @@ function parseToOptions(
 		}
 		if ((normalizedKey == "bipoles/length" || normalizedKey == "/tikz/circuitikz/bipoles/length") && value) {
 			const lengthCm = parseDimension(value)
-			if (lengthCm != null) {
+			if (lengthCm != null && lengthCm > 0) {
 				result.scale = lengthCm / 1.4
 			}
 			continue
@@ -2372,11 +2419,12 @@ function parsePath(
 	const placedPathNodes = new Set<NodeSpec>()
 	const placePathNode = (node: NodeSpec, point: SVG.Point) => {
 		if (node.at || placedPathNodes.has(node)) return
-		const isLabel = !!node.content
+		const isLabel = !!node.content || node.options.some(option => normalizeOptionKey(splitKeyValue(option).key) === "label")
 		const isSymbolNode = !poleKeyFromNodeSpec(node) && nodeSymbolFromSpec(node) != null
 		if (!isLabel && !isSymbolNode) return
 		placedPathNodes.add(node)
-		looseNodes.push({ ...node, at: point.clone() })
+		// Poles are claimed by the path; their attached labels remain separate nodes.
+		looseNodes.push({ ...node, options: poleKeyFromNodeSpec(node) ? node.options.filter(option => normalizeOptionKey(splitKeyValue(option).key) === "label") : node.options, at: point.clone() })
 	}
 	for (const segment of segments) {
 		for (const node of segment.startNodes) placePathNode(node, segment.start)
@@ -2575,6 +2623,7 @@ function textNodeSave(spec: NodeSpec, position: SVG.Point): ComponentSaveObject 
 		const { key, value } = splitKeyValue(option)
 		const normalized = normalizeOptionKey(key)
 		if (["voltagedir", "americanvoltages", "europeanvoltages", "straightvoltages", "raisedvoltages", "americanresistors", "europeanresistors", "americaninductors", "europeaninductors", "cuteinductors", "americancurrents", "europeancurrents"].includes(normalized)) return true
+		if (["bipoles/length", "/tikz/circuitikz/bipoles/length"].includes(normalized)) return true
 		if (normalized == "fill" && value !== undefined) return value.trim() === "none" || resolveTikzColor(value, importContext.colors) != null
 		if (normalized == "align") return /^(left|center|right)$/.test(value?.trim())
 		if (normalized == "anchor") return /^(?:center|north|south|east|west|north east|north west|south east|south west)$/.test(value?.trim())
@@ -2637,6 +2686,7 @@ function textNodeSave(spec: NodeSpec, position: SVG.Point): ComponentSaveObject 
 	let rotation: number | undefined
 	let hasDraw = false
 	let strokeWidth: SVG.Number | undefined
+	let fillColor: string | undefined
 	const anchorOffset = new SVG.Point(0, 0)
 	for (const option of spec.options) {
 		const { key, value } = splitKeyValue(option)
@@ -2657,7 +2707,9 @@ function textNodeSave(spec: NodeSpec, position: SVG.Point): ComponentSaveObject 
 			}
 			continue
 		}
-		if (normalizedKey == "font" && value) {
+		if (normalizedKey == "fill" && value && value !== "none") {
+			fillColor = tikzColorToCss(stripOuterBraces(value))
+		} else if (normalizedKey == "font" && value) {
 			const fontMatch = value.match(/\\([A-Za-z]+)/)
 			if (fontMatch) text.fontSize = fontMatch[1]
 		} else if (normalizedKey == "rotate" && value) {
@@ -2715,11 +2767,32 @@ function textNodeSave(spec: NodeSpec, position: SVG.Point): ComponentSaveObject 
 	}
 	if (!hasDraw) {
 		save.stroke = { opacity: 0, width: new SVG.Number("0.4pt") }
-	} else if (strokeWidth) {
-		save.stroke = { width: strokeWidth }
+	} else {
+		save.stroke = { width: strokeWidth ?? new SVG.Number("0.4pt") }
 	}
 	if (rotation) save.rotation = rotation
+	if (fillColor) save.fill = { color: fillColor }
 	return save
+}
+
+/** A TikZ label is an additional node, even when its host has a symbol/content. */
+function appendNodeSave(spec: NodeSpec, position: SVG.Point, components: any[], warnings: string[]) {
+	const labels = spec.options.map(splitKeyValue).filter(option => normalizeOptionKey(option.key) === "label" && option.value)
+	const options = spec.options.filter(option => normalizeOptionKey(splitKeyValue(option).key) !== "label")
+	if (spec.content || options.length) {
+		const save = nodeSaveFromSpec({ ...spec, options }, position, warnings)
+		if (save) components.push(save)
+	}
+	for (const label of labels) {
+		const parts = splitTopLevel(stripOuterBraces(label.value), ":")
+		const placement = parts.length > 1 ? parts.shift().trim() : "above"
+		const direction = ({ north: "above", south: "below", east: "right", west: "left", "north east": "above right", "north west": "above left", "south east": "below right", "south west": "below left" } as Record<string, string>)[placement] ?? placement
+		if (!/^(above|below|left|right)( (left|right))?$/.test(direction)) {
+			pushWarning(warnings, "节点 label 位置未恢复，使用 above：" + placement)
+		}
+		const save = textNodeSave({ content: parts.join(":"), options: [/^(above|below|left|right)( (left|right))?$/.test(direction) ? direction : "above"] }, position)
+		if (save) components.push(save)
+	}
 }
 
 function hasNodeShapeOption(spec: NodeSpec): boolean {
@@ -2756,6 +2829,25 @@ function nodeSaveFromSpec(spec: NodeSpec, position: SVG.Point, warnings: string[
 		for (const option of spec.options) {
 			const { key, value } = splitKeyValue(option)
 			const normalizedKey = normalizeName(key)
+			if (nodeSymbol.tikzName === "en amp") {
+				if (normalizedKey === "enamptexta") {
+					save.enAmpText = "A"
+					delete save.enAmpTextTex
+					continue
+				}
+				if (normalizedKey === "enamptext" && value !== undefined) {
+					const group = readTikzGroup(value, 0)
+					const tex = group?.end === value.length ? group.content : value
+					const text = decodeEnAmpText(tex)
+					save.enAmpText = text
+					save.enAmpTextTex = encodeEnAmpText(text) !== tex || text === "A" || text === "∞" ? tex : undefined
+					continue
+				}
+				if (normalizedKey === "appendaftercommand" && value && stripOuterBraces(value) === enAmpOutputPlusCommand) {
+					save.enAmpOutputPlus = true
+					continue
+				}
+			}
 			if (normalizedKey == "rotate" && value) {
 				rotation = Number.parseFloat(value)
 				continue
@@ -2992,6 +3084,14 @@ function buildPathComponent(segment: Segment, warnings: string[]): any | null {
 		options,
 	}
 	if (poles) save.poles = poles
+	if (to.innerText != null) save.innerText = to.innerText
+	const positions = transformerWindingPositions[symbol.tikzName]
+	if (to.windings && positions) {
+		for (const key of Object.keys(positions) as (keyof TransformerWindings)[]) {
+			const connection = to.windings[key]
+			if (connection) (save.windings ??= {})[key] = connection
+		}
+	}
 	if (to.label?.value) save.label = to.label
 	if (to.voltage) save.voltage = to.voltage
 	if (to.current?.label) save.current = to.current
@@ -3048,6 +3148,7 @@ function parsePreparedTikz(source: string): TikzImportResult {
 		hints = applyStyleTokens(tokens, hints)
 		const unsupported = tokens.filter(token => {
 			const { key, value } = splitKeyValue(token)
+			if (["bipoles/length", "/tikz/circuitikz/bipoles/length"].includes(normalizeOptionKey(key)) && value) return false
 			if (normalizeOptionKey(key) === "bipoles/thickness") {
 				const thickness = value ? evaluateArithmetic(value) : null
 				if (thickness != null && thickness >= 0) { importedBipoleThickness = thickness; return false }
@@ -3090,12 +3191,18 @@ function parsePreparedTikz(source: string): TikzImportResult {
 		)
 		const firstComponent = components.length
 		try {
+			if (command.options.some(option => normalizeOptionKey(splitKeyValue(option).key) === "useasboundingbox")) {
+				// This changes TeX layout, never paints the rectangle's outline.
+				pushWarning(warnings, "use as bounding box 仅保留在原始源码中；画布和模型导出使用自动边界。")
+				if (command.kind === "path" && !command.options.some(option => ["draw", "fill"].includes(normalizeOptionKey(splitKeyValue(option).key)))) continue
+			}
 			const ar = parseArrowOptions(command.options)
 			const stroke = parseStrokeOptions(command.options)
 			const commandHints = applyStyleTokens(command.options, hints)
 			for (const token of command.options) {
 				const { key, value } = splitKeyValue(token)
-				if (value !== undefined || /^[-<>|.*o]+$/.test(key.trim()) || parseArrowOption(key.trim(), ar.defaultTip) || resolveTikzColor(key, importContext.colors)) continue
+				if (normalizeOptionKey(key) === "enamptexta") continue
+				if (value !== undefined || normalizeOptionKey(key) === "useasboundingbox" || /^[-<>|.*o]+$/.test(key.trim()) || parseArrowOption(key.trim(), ar.defaultTip) || resolveTikzColor(key, importContext.colors)) continue
 				const known = ["draw", "fill", "thick", "verythick", "ultrathick", "thin", "verythin", "dashed", "denselydashed", "looselydashed", "dotted", "denselydotted", "looselydotted", "dashdot", "solid", "transformshape", "americanvoltages", "europeanvoltages", "americanresistors", "europeanresistors", "americaninductors", "europeaninductors", "cuteinductors", "europeancurrents", "americancurrents", "above", "below", "left", "right", "aboveleft", "aboveright", "belowleft", "belowright", "midway", "nearstart", "nearend", "rectangle", "circle", "ellipse", "invert", "mirror", "noinvinputdown"]
 				if (!known.includes(normalizeOptionKey(key)) && !resolveNodeSymbol(key)) {
 					const message = "未识别的样式或颜色已保留在原始源码中：" + key
@@ -3149,8 +3256,7 @@ function parsePreparedTikz(source: string): TikzImportResult {
 							parsed.spec,
 							position
 						)
-						const save = nodeSaveFromSpec(parsed.spec, registered.center, warnings)
-						if (save) components.push(save)
+						appendNodeSave(parsed.spec, registered.center, components, warnings)
 					}
 				}
 				continue
@@ -3162,8 +3268,21 @@ function parsePreparedTikz(source: string): TikzImportResult {
 				if (plotOptions) { cursor = plotOptions.end; while (/\s/.test(command.body[cursor] ?? "")) cursor++ }
 				const coordinates = readBalanced(command.body, cursor, "(", ")")
 				const expressions = coordinates && splitTopLevel(coordinates.content)
-				if (!expressions || expressions.length !== 2 || command.body.slice(coordinates.end).trim()) {
+				if (!expressions || expressions.length !== 2) {
 					pushWarning(warnings, "此 plot 语法未转换，已保留原始源码：" + command.body.slice(0, 100)); continue
+				}
+				const endNodes: NodeSpec[] = []
+				cursor = coordinates.end
+				while (cursor < command.body.length) {
+					while (/\s/.test(command.body[cursor] ?? "")) cursor++
+					if (cursor === command.body.length) break
+					const node = readNodeSpec(command.body, cursor, namedCoordinates, warnings)
+					if (!node || node.end <= cursor) break
+					endNodes.push(node.spec)
+					cursor = node.end
+				}
+				if (command.body.slice(cursor).trim()) {
+					pushWarning(warnings, "plot 后的路径语法未转换，已保留原始源码：" + command.body.slice(cursor, cursor + 100)); continue
 				}
 				const plot: PlotDefinition = { x: stripOuterBraces(expressions[0]), y: stripOuterBraces(expressions[1]), domain: [-5, 5], samples: 100 }
 				for (const option of command.options.concat(plotOptions ? splitTopLevel(plotOptions.content) : [])) {
@@ -3178,6 +3297,14 @@ function parsePreparedTikz(source: string): TikzImportResult {
 				const points = samplePlot(plot).map(point => ({ x: point.x * command.xUnit, y: point.y * command.yUnit }))
 				components.push({ type: "plot", plot, points, directions: points.slice(1).map(() => "--"), preserveGeometry: true, stroke,
 					...(ar.start ? { startArrow: ar.start } : {}), ...(ar.end ? { endArrow: ar.end } : {}) })
+				for (const node of endNodes) {
+					const explicitPosition = node.options.some(option => /^(?:pos\s*=|midway$|(?:very\s*)?near\s*(?:start|end)$)/.test(option.trim()))
+					const factor = explicitPosition ? nodePositionFactor(node) : 1
+					const index = factor * (points.length - 1), left = Math.floor(index), right = Math.ceil(index)
+					const position = node.at ?? new SVG.Point(points[left]).add(new SVG.Point(points[right]).sub(new SVG.Point(points[left])).mul(index - left))
+					const registered = registerNodeCoordinates(namedCoordinates, nodeOutlines, node, position)
+					appendNodeSave(node, registered.center, components, warnings)
+				}
 				continue
 			}
 
@@ -3187,8 +3314,7 @@ function parsePreparedTikz(source: string): TikzImportResult {
 				for (const node of pathResult.looseNodes) {
 					if (node.at) {
 						const registered = registerNodeCoordinates(namedCoordinates, nodeOutlines, node, node.at)
-						const save = nodeSaveFromSpec(node, registered.center, warnings)
-						if (save) components.push(save)
+						appendNodeSave(node, registered.center, components, warnings)
 					}
 				}
 			}

@@ -1,8 +1,15 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import {
 	BooleanProperty,
 	buildTikzStringFromNodeCommand,
 	CanvasController,
+	closestBasicDirection,
 	ChoiceEntry,
 	ChoiceProperty,
 	CircuitComponent,
@@ -17,20 +24,34 @@ import {
 	PropertyCategories,
 	SaveController,
 	SectionHeaderProperty,
+	SelectionController,
 	SliderProperty,
 	SnappingInfo,
 	SnapPoint,
 	SymbolOption,
+	TextProperty,
 	TikzNodeCommand,
+	Undo,
 	Variant,
 } from "../internal"
 import { selectedBoxWidth } from "../utils/selectionHelper"
+import { encodeEnAmpText, enAmpOutputPlusCommand, enAmpOutputPlusPosition } from "../utils/tikzBuilder"
+
+const scaleEdges = [
+	{ axis: "x", direction: -1 },
+	{ axis: "x", direction: 1 },
+	{ axis: "y", direction: -1 },
+	{ axis: "y", direction: 1 },
+] as const
 
 // TODO don't use <use> element as the component visualisation, but directly the symbol's children
 
 export type NodeSymbolSaveObject = NodeSaveObject & {
 	id: string
 	options?: string[]
+	enAmpText?: string
+	enAmpTextTex?: string
+	enAmpOutputPlus?: boolean
 }
 
 /**
@@ -51,6 +72,13 @@ export class NodeSymbolComponent extends NodeComponent {
 	protected componentVariant: Variant
 
 	protected scaleProperty: SliderProperty
+	private axisScaleProperties: Record<"x" | "y", TextProperty>
+	private scaleEdgeGroup?: SVG.G
+	private enAmpText?: TextProperty
+	private enAmpTextTex?: string
+	private enAmpTextRendering?: SVG.Text
+	private enAmpOutputPlus?: SVG.Text
+	private showEnAmpOutputPlus = true
 
 	constructor(symbol: ComponentSymbol) {
 		super()
@@ -76,12 +104,15 @@ export class NodeSymbolComponent extends NodeComponent {
 				Math.sign(this.scaleState.x) * ev.value.value,
 				Math.sign(this.scaleState.y) * ev.value.value
 			)
+			this.syncScaleProperties()
 			this.update()
 		})
 		this.properties.add(PropertyCategories.manipulation, this.scaleProperty)
+		this.axisScaleProperties = { x: this.addAxisScaleProperty("x"), y: this.addAxisScaleProperty("y") }
 
 		// initialize UI for options handling
-		if (symbol.possibleOptions.length > 0 || symbol.possibleEnumOptions.length > 0) {
+		const isEnAmp = symbol.tikzName === "en amp"
+		if (isEnAmp || symbol.possibleOptions.length > 0 || symbol.possibleEnumOptions.length > 0) {
 			this.properties.add(
 				PropertyCategories.options,
 				new SectionHeaderProperty("选项", undefined, "options:header")
@@ -133,6 +164,22 @@ export class NodeSymbolComponent extends NodeComponent {
 		this.visualization.add(this.componentVisualization)
 		this.dragElement = this.componentVisualization
 
+		if (isEnAmp) {
+			this.enAmpText = new TextProperty("运放内部文字", "∞", "输入 A 可显示 ▷ A，输入 ∞ 可恢复默认样式。", undefined, "options:enAmpText")
+			this.enAmpText.addChangeListener(() => {
+				this.enAmpTextTex = undefined
+				this.update()
+			})
+			this.properties.add(PropertyCategories.options, this.enAmpText)
+			this.enAmpTextRendering = new SVG.Text().addTo(this.visualization).addClass("pointerNone").font({
+				family: '"Computer Modern Serif", serif', size: 16, anchor: "middle",
+			}).attr({ x: this.componentVariant.mid.x, y: 15.3, stroke: "none" })
+			this.enAmpOutputPlus = new SVG.Text().addTo(this.visualization).plain("+").addClass("pointerNone").font({
+				family: '"Computer Modern Serif", serif', size: 13.3, anchor: "middle",
+			}).attr({ "dominant-baseline": "central", stroke: "none" })
+			this.updateTheme()
+		}
+
 		this.addInfo()
 
 		this.snappingPoints = this.componentVariant.pins.map(
@@ -140,7 +187,102 @@ export class NodeSymbolComponent extends NodeComponent {
 		)
 	}
 
-	public resizable(resize: boolean): void {}
+	private addAxisScaleProperty(axis: "x" | "y"): TextProperty {
+		const property = new TextProperty(
+			axis + "scale",
+			"1",
+			(axis === "x" ? "沿元件自身的横轴缩放" : "沿元件自身的纵轴缩放") + "，负值会翻转。",
+			(value) => Number.isFinite(Number(value)) && Number(value) !== 0 ? "" : "请输入非零数值。",
+			"manipulation:" + axis + "scale"
+		)
+		property.addChangeListener(({ value }) => {
+			this.scaleState = this.scaleState.clone()
+			this.scaleState[axis] = Number(value)
+			if (axis === "x") this.scaleProperty.value = new SVG.Number(Math.abs(this.scaleState.x))
+			this.update()
+		})
+		this.properties.add(PropertyCategories.manipulation, property)
+		return property
+	}
+
+	private syncScaleProperties(): void {
+		this.scaleProperty.value = new SVG.Number(Math.abs(this.scaleState.x))
+		this.axisScaleProperties.x.value = String(this.scaleState.x)
+		this.axisScaleProperties.y.value = String(this.scaleState.y)
+	}
+
+	public flip(horizontal: boolean): void {
+		super.flip(horizontal)
+		this.syncScaleProperties()
+	}
+
+	public viewSelected(show: boolean): void {
+		super.viewSelected(show)
+		this.resizable(show && this.isSelected && SelectionController.instance.currentlySelectedComponents.length === 1)
+	}
+
+	public resizable(resize: boolean): void {
+		if (!resize) {
+			this.scaleEdgeGroup?.remove()
+			this.scaleEdgeGroup = undefined
+		} else if (!this.scaleEdgeGroup) {
+			this.scaleEdgeGroup = CanvasController.instance.canvas.group()
+			for (const { axis, direction } of scaleEdges) {
+				const edge = this.scaleEdgeGroup.line().addClass("node-scale-edge")
+				this.enableScaleEdgeDrag(edge, axis, direction)
+			}
+			this.recalculateSelectionVisuals()
+		}
+	}
+
+	private enableScaleEdgeDrag(edge: SVG.Line, axis: "x" | "y", direction: number): void {
+		let drag: { pointerId: number; move: (event: PointerEvent) => void; changed: () => boolean } | undefined
+		edge.on("pointerdown", (event: PointerEvent) => {
+			if (event.button !== 0 || !event.isPrimary) return
+			event.preventDefault()
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+
+			const start = CanvasController.eventToPoint(event, false)
+			const inverseRotation = new SVG.Matrix({ rotate: this.rotationDeg })
+			const scale = this.scaleState.clone()
+			const sign = Math.sign(scale[axis]) || 1
+			const minimumScale = Math.min(0.01, Math.abs(scale[axis]) || 0.01)
+			const position = this.position.clone()
+			const box = this.getSelectionBox()
+			const span = axis === "x" ? box.w : box.h
+			const oppositeEdge = new SVG.Point(box.cx, box.cy)
+			oppositeEdge[axis] -= direction * span / 2
+			const anchor = oppositeEdge.transform(this.getTransformMatrix())
+
+			edge.node.setPointerCapture(event.pointerId)
+			drag = {
+				pointerId: event.pointerId,
+				move: (event) => {
+					const delta = CanvasController.eventToPoint(event, false).sub(start).transform(inverseRotation)[axis]
+					const magnitude = Math.max(minimumScale, Math.abs(scale[axis]) + sign * direction * delta / span)
+					const next = delta === 0 ? scale[axis] : sign * Number(magnitude.toPrecision(7))
+					if (next === this.scaleState[axis]) return
+					this.scaleState = scale.clone()
+					this.scaleState[axis] = next
+					this.position = position
+					// Keep the opposite edge stationary as the component changes size.
+					this.position = position.add(anchor.sub(oppositeEdge.transform(this.getTransformMatrix())))
+					this.syncScaleProperties()
+					this.update()
+				},
+				changed: () => this.scaleState[axis] !== scale[axis],
+			}
+		})
+		edge.on("pointermove pointerup", (event: PointerEvent) => {
+			if (drag?.pointerId === event.pointerId) drag.move(event)
+		})
+		edge.on("lostpointercapture", (event: PointerEvent) => {
+			if (drag?.pointerId !== event.pointerId) return
+			if (drag.changed()) Undo.addState()
+			drag = undefined
+		})
+		edge.on("touchstart touchend", (event: TouchEvent) => event.stopPropagation())
+	}
 
 	protected optionsFromProperties(): SymbolOption[] {
 		const selectedOptions: SymbolOption[] = []
@@ -216,30 +358,51 @@ export class NodeSymbolComponent extends NodeComponent {
 		this.componentVisualization.transform(m)
 		this._bbox = this.componentVariant.viewBox.transform(m)
 
+		if (this.enAmpText) {
+			const text = this.enAmpText.value
+			const defaultText = text === "∞" && this.enAmpTextTex === undefined
+			this.componentVisualization.node.style.setProperty("--en-amp-default-text", defaultText ? "var(--bs-emphasis-color, #000)" : "none")
+			this.enAmpTextRendering.plain(defaultText ? "" : text === "A" && this.enAmpTextTex === undefined ? "▷ A" : text).transform(m)
+			const mid = this.componentVariant.mid
+			const output = this.componentVariant.pins.find(pin => pin.name === "out").point
+			const mark = mid.add(output.mul(enAmpOutputPlusPosition)).transform(m)
+			this.enAmpOutputPlus.attr({ x: mark.x, y: mark.y, display: this.showEnAmpOutputPlus ? null : "none" })
+		}
 		this.updatePositionedLabel()
 
 		this.recalculateSelectionVisuals()
 		this.recalculateSnappingPoints()
 	}
 
-	protected recalculateSelectionVisuals(): void {
-		if (this.selectionElement) {
-			// use the saved position instead of the bounding box (bbox position fails in safari)
-			let bbox = this.componentVariant.viewBox
-			let maxStroke = this.componentVariant.maxStroke
+	public updateTheme(): void {
+		super.updateTheme()
+		this.enAmpTextRendering?.fill(defaultStroke)
+		this.enAmpOutputPlus?.fill(defaultStroke)
+	}
 
-			this.selectionElement
-				.size(bbox.w + maxStroke + selectedBoxWidth, bbox.h + maxStroke + selectedBoxWidth)
-				.transform(
-					this.getTransformMatrix().multiply(
-						new SVG.Matrix({
-							translate: [
-								bbox.x - (selectedBoxWidth + maxStroke) / 2,
-								bbox.y - (selectedBoxWidth + maxStroke) / 2,
-							],
-						})
-					)
-				)
+	private getSelectionBox(): SVG.Box {
+		const box = this.componentVariant.viewBox
+		const padding = (this.componentVariant.maxStroke + selectedBoxWidth) / 2
+		return new SVG.Box(box.x - padding, box.y - padding, box.w + 2 * padding, box.h + 2 * padding)
+	}
+
+	protected recalculateSelectionVisuals(): void {
+		const box = this.getSelectionBox()
+		const matrix = this.getTransformMatrix()
+		this.selectionElement?.size(box.w, box.h).move(box.x, box.y).transform(matrix)
+
+		if (this.scaleEdgeGroup) {
+			const [left, right, top, bottom] = this.scaleEdgeGroup.children() as SVG.List<SVG.Line>
+			left.plot(box.x, box.y, box.x, box.y2)
+			right.plot(box.x2, box.y, box.x2, box.y2)
+			top.plot(box.x, box.y, box.x2, box.y)
+			bottom.plot(box.x, box.y2, box.x2, box.y2)
+			const rotation = new SVG.Matrix({ rotate: -this.rotationDeg })
+			const xCursor = closestBasicDirection(new SVG.Point(1, 0).transform(rotation)).pointer
+			const yCursor = closestBasicDirection(new SVG.Point(0, 1).transform(rotation)).pointer
+			left.node.style.cursor = right.node.style.cursor = xCursor
+			top.node.style.cursor = bottom.node.style.cursor = yCursor
+			this.scaleEdgeGroup.transform(matrix)
 		}
 	}
 
@@ -253,6 +416,11 @@ export class NodeSymbolComponent extends NodeComponent {
 		}
 		if (this.name.value) {
 			data.name = this.name.value
+		}
+		if (this.enAmpText) {
+			if (this.enAmpText.value !== "∞" || this.enAmpTextTex !== undefined) data.enAmpText = this.enAmpText.value
+			if (this.enAmpTextTex !== undefined) data.enAmpTextTex = this.enAmpTextTex
+			if (this.showEnAmpOutputPlus) data.enAmpOutputPlus = true
 		}
 
 		return data
@@ -269,14 +437,26 @@ export class NodeSymbolComponent extends NodeComponent {
 
 	protected buildTikzCommand(command: TikzNodeCommand): void {
 		command.options.push(...this.referenceSymbol.optionsToStringArray(this.optionsFromProperties()))
+		if (this.enAmpText) {
+			const text = this.enAmpText.value
+			if (this.enAmpTextTex !== undefined) command.options.push("en amp text={" + this.enAmpTextTex + "}")
+			else if (text === "A") command.options.push("en amp text A")
+			else if (text !== "∞") command.options.push("en amp text={" + encodeEnAmpText(text) + "}")
+			if (this.showEnAmpOutputPlus) command.options.push("append after command={" + enAmpOutputPlusCommand + "}")
+		}
 		super.buildTikzCommand(command)
 	}
 
 	protected applyJson(saveObject: NodeSymbolSaveObject): void {
 		super.applyJson(saveObject)
+		if (this.enAmpText) {
+			this.enAmpText.value = saveObject.enAmpText ?? "∞"
+			this.enAmpTextTex = saveObject.enAmpTextTex
+			this.showEnAmpOutputPlus = saveObject.enAmpOutputPlus === true
+		}
 		let options = saveObject.options ?? []
 		this.setPropertiesFromOptions(this.referenceSymbol.getOptionsFromOptionNames(options))
-		this.scaleProperty.value = new SVG.Number(Math.abs(this.scaleState.x))
+		this.syncScaleProperties()
 		this.update()
 		this.updateTheme()
 	}
@@ -306,6 +486,12 @@ export class NodeSymbolComponent extends NodeComponent {
 		let newComponent = new NodeSymbolComponent(this.referenceSymbol)
 		newComponent.rotationDeg = this.rotationDeg
 		newComponent.scaleState = new SVG.Point(this.scaleState)
+		newComponent.syncScaleProperties()
+		if (this.enAmpText) {
+			newComponent.enAmpText.value = this.enAmpText.value
+			newComponent.enAmpTextTex = this.enAmpTextTex
+			newComponent.showEnAmpOutputPlus = this.showEnAmpOutputPlus
+		}
 		return newComponent
 	}
 }

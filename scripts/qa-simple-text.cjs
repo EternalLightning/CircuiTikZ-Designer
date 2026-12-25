@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 // Source integration tests with SVGDOM/LinkeDOM and MathJax 3.2.2.
 // These adapters exercise real components and properties; they do not replace browser UI QA.
 const fs = require('node:fs');
@@ -103,7 +109,7 @@ function sourceModule(relative) {
     WireDirection:{Straight:0,HV:1,VH:2},
   });
   for (const file of [
-    'properties/editableProperty.ts', 'properties/textProperty.ts',
+    'properties/editableProperty.ts', 'properties/textProperty.ts', 'properties/choiceProperty.ts',
     'properties/sectionHeaderProperty.ts', 'properties/buttonGridProperty.ts',
     'controllers/propertiesController.ts', 'components/circuitComponent.ts',
     'snapDrag/snapPoint.ts', 'controllers/undoController.ts',
@@ -112,7 +118,7 @@ function sourceModule(relative) {
   Object.assign(internals, sourceModule('src/scripts/utils/textHelper.ts'));
   Object.assign(internals, sourceModule('src/scripts/components/simpleTextComponent.ts'));
   internals.SaveController = {fromJson:data=>internals.CircuitComponent.fromJson(data)};
-  const {SimpleTextComponent, CircuitComponent, Undo, TextProperty} = internals;
+  const {SimpleTextComponent, CircuitComponent, Undo} = internals;
   const {parseCircuiTikz} = sourceModule('src/scripts/utils/tikzImporter.ts');
   const cm = 96 / 2.54;
   const near = (actual, expected, tolerance=1e-5) => assert(Math.abs(actual-expected)<tolerance, `${actual} != ${expected}`);
@@ -131,9 +137,9 @@ function sourceModule(relative) {
   function test(name, run) {run();checks.push(name)}
 
   const component = new SimpleTextComponent();
-  test('Only content/x/y are editable', () => {
-    const fields = [...component.properties.values()].flat().filter(p=>p instanceof TextProperty);
-    assert.deepEqual(fields.map(p=>p.id), ['simpletext:content','simpletext:x','simpletext:y']);
+  test('Content, anchor and coordinates are editable', () => {
+    const fields = component.properties.sorted().filter(p=>p.id);
+    assert.deepEqual(fields.map(p=>p.id), ['simpletext:content','simpletext:anchor','simpletext:x','simpletext:y']);
   });
   test('One click places text at the TikZ center coordinate', () => {
     assert.equal(component.placeStep(new SVG.Point(-0.55*cm,-1.5*cm)), true);
@@ -264,15 +270,37 @@ function sourceModule(relative) {
       main.removeComponent(c);
     }
   });
-  test('Anchored plain labels retain natural width and their original anchor', () => {
+  test('Imported text anchors can be edited, undone and exported at the original coordinates', () => {
     const parsed=parseCircuiTikz(String.raw`\node[anchor=west] at (1,2) {hello};`);
-      assert.equal(parsed.components[0].type,'simpleText');
-      assert.equal(parsed.components[0].anchor,'west');
-      const anchored=CircuitComponent.fromJson(parsed.components[0]);
-      assert(anchored.bbox.x>=cm);
-      assert(anchored.toTikzString().includes('anchor=west'));
-      assert(!anchored.toTikzString().includes('text width'));
-      anchored.remove();
+    assert.equal(parsed.components[0].type,'simpleText');
+    const anchored=CircuitComponent.fromJson(parsed.components[0]);
+    const select=anchored.properties.sorted().find(p=>p.id==='simpletext:anchor').getHTMLElement().querySelector('select');
+    assert.equal(select.options.length,9);
+    assert.equal(select.value,'west');
+    assert(anchored.bbox.x>=cm);
+    Undo.addState();
+    select.querySelector('[value="south east"]').selected=true;
+    select.dispatchEvent(new events('change',{bubbles:true}));
+    assert(anchored.bbox.x2<cm && anchored.bbox.y2<-2*cm);
+    assert(anchored.position.eq(new SVG.Point(parsed.components[0].position)));
+    const command=anchored.toTikzString();
+    assert.equal(command,String.raw`\node[anchor=south east] at (1, 2) {hello};`);
+    assert.equal(parseCircuiTikz(command).components[0].anchor,'south east');
+    const copy=anchored.copyForPlacement();
+    assert.equal(copy.toJson().anchor,'south east');
+    main.removeComponent(copy);
+    Undo.undo();
+    assert.equal(main.circuitComponents[0].toJson().anchor,'west');
+    Undo.redo();
+    assert.equal(main.circuitComponents[0].toTikzString(),command);
+    clear();
+  });
+  test('Previously saved anchor spellings stay selectable and round-trip', () => {
+    const c=CircuitComponent.fromJson({type:'simpleText',position:new SVG.Point(),text:'hello',anchor:'east south'});
+    const select=c.properties.sorted().find(p=>p.id==='simpletext:anchor').getHTMLElement().querySelector('select');
+    assert.equal(select.value,'east south');
+    assert.equal(c.toJson().anchor,'east south');
+    main.removeComponent(c);
   });
   test('Explicit formatted text boxes keep the rectangular text importer', () => {
       const parsed=parseCircuiTikz(String.raw`\node[anchor=west,font=\small,minimum width=2cm] at (1,2) {hello};`);

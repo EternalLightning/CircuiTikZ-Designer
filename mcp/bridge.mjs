@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import http from "node:http"
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
 import { WebSocketServer, WebSocket } from "ws"

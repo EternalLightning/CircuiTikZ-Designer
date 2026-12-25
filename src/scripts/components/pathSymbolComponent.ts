@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import {
 	CanvasController,
@@ -30,6 +36,8 @@ import {
 	Voltageable,
 	Currentable,
 	EnvironmentVariableController,
+	TextProperty,
+	renderMathJax,
 } from "../internal"
 import { lineRectIntersection, pointInsideRect, selectedBoxWidth, selectionSize } from "../utils/selectionHelper"
 
@@ -50,12 +58,34 @@ export type Pole = {
 	end?: string
 }
 
+export type TransformerWindings = Partial<Record<"prim" | "sec" | "tert", "wye" | "delta">>
+type Winding = keyof TransformerWindings
+
+// Offsets from the symbol origin, matching CircuiTikZ's default symbol anchors.
+export const transformerWindingPositions: Record<string, Partial<Record<Winding, [number, number]>>> = {
+	oosourcetrans: { prim: [-9.524, 0], sec: [9.524, 0] },
+	ooosource: { prim: [-8.132, 0], sec: [7.144, -8.82], tert: [7.144, 8.82] },
+}
+const windingNames: Record<Winding, string> = { prim: "一次侧接线", sec: "二次侧接线", tert: "三次侧接线" }
+const windingChoices = [
+	{ key: "none", name: "无标记" },
+	{ key: "wye", name: "星形（Y）" },
+	{ key: "delta", name: "三角形（Δ）" },
+] as const
+const windingPaths = {
+	none: "",
+	wye: "M0 -2.85 V0 L2.47 1.425 M0 0 L-2.47 1.425",
+	delta: "M-2.47 -1.425 H2.47 L0 2.85 Z",
+}
+
 export type PathSymbolSaveObject = PathSaveObject & {
+	innerText?: string
 	bipoleThickness?: number
 	id: string
 	scale?: SVG.Point
 	options?: string[]
 	poles?: Pole
+	windings?: TransformerWindings
 }
 
 export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(Nameable(PathComponent)))) {
@@ -65,6 +95,15 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 	}
 	private bipoleThickness?: number
 	private thicknessSymbol?: SVG.Element
+	private innerTextProperty: TextProperty
+	private innerTextRendering?: SVG.Element
+	private renderedInnerText?: string
+	private innerTextDefinitions = new Set<string>()
+	private windingMarks = new Map<Winding, {
+		property: ChoiceProperty<(typeof windingChoices)[number]>
+		position: SVG.Point
+		path: SVG.Path
+	}>()
 	public referenceSymbol: ComponentSymbol
 
 	private startLine: SVG.Line
@@ -158,6 +197,9 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 		})
 		this.properties.add(PropertyCategories.options, this.poleStart)
 		this.properties.add(PropertyCategories.options, this.poleEnd)
+		this.innerTextProperty = new TextProperty("内部文字", "", "保留 Circuitikz 的 t={...} 仪表文字。", undefined, "symbol:innerText")
+		this.innerTextProperty.addChangeListener(() => this.update())
+		if (symbol.groupName === "Instruments") this.properties.add(PropertyCategories.options, this.innerTextProperty)
 
 		if (symbol.possibleOptions.length > 0 || symbol.possibleEnumOptions.length > 0) {
 			this.properties.add(
@@ -240,6 +282,7 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 		this.selectionElement.hide()
 
 		this.visualization.add(this.componentVisualization)
+		this.addWindingProperties()
 		this.visualization.add(this.startLine)
 		this.visualization.add(this.endLine)
 		this.visualization.add(this.dragStartLine)
@@ -277,6 +320,21 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 				.filter((_, index) => !(index == startPinIndex || index == endPinIndex))
 				.map((pin) => new SnapPoint(this, pin.name, pin.point.add(this.componentVariant.mid))),
 		]
+	}
+
+	private addWindingProperties(): void {
+		const positions = transformerWindingPositions[this.referenceSymbol.tikzName]
+		if (!positions) return
+		this.properties.add(PropertyCategories.options, new SectionHeaderProperty("绕组接线", undefined, "windings:header"))
+		for (const key of Object.keys(positions) as Winding[]) {
+			const property = new ChoiceProperty(windingNames[key], [...windingChoices], windingChoices[0], undefined, "windings:" + key)
+			const path = new SVG.Path().addTo(this.visualization).fill("none").stroke({ color: defaultStroke, width: 1.06 })
+			path.addClass("pointerNone")
+			const position = this.componentVariant.mid.add(new SVG.Point(positions[key]))
+			this.windingMarks.set(key, { property, position, path })
+			property.addChangeListener(() => this.update())
+			this.properties.add(PropertyCategories.options, property)
+		}
 	}
 
 	private voltageConventionInvert() {
@@ -467,7 +525,7 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 				.filter((_, index) => !(index == startPinIndex || index == endPinIndex))
 				.map((pin) => new SnapPoint(this, pin.name, pin.point.add(this.componentVariant.mid))),
 		]
-		this.update()
+		if (this.referencePoints.length >= 2) this.update()
 	}
 	private updatePoles() {
 		this.poleStartElement?.remove()
@@ -541,6 +599,11 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 
 		let m = this.getTransformMatrix()
 		this.componentVisualization.transform(m)
+		for (const { property, position, path } of this.windingMarks.values()) {
+			// CircuiTikZ keeps the marks upright along the path, while the winding centers rotate with it.
+			const local = new SVG.Matrix({ rotate: this.rotationDeg, translate: position.toArray() })
+			path.plot(windingPaths[property.value.key]).transform(local.lmultiply(m))
+		}
 
 		let startLineEndPoint = this.relSymbolStart.add(this.componentVariant.mid).transform(m)
 		let endLineStartPoint = this.relSymbolEnd.add(this.componentVariant.mid).transform(m)
@@ -594,11 +657,45 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 		this.updatePathLabel()
 		this.updateVoltageRender()
 		this.updateCurrentRender()
+		this.updateInnerText()
 		this._bbox = this.visualization.bbox()
 		this.referencePosition = this.position.sub(new SVG.Point(this._bbox.x, this._bbox.y))
 
 		this.recalculateSelectionVisuals()
 		this.recalculateSnappingPoints()
+	}
+
+	private updateInnerText() {
+		const content = this.innerTextProperty?.value ?? ""
+		if (content !== this.renderedInnerText) {
+			this.clearInnerTextDefinitions()
+			this.innerTextRendering?.remove()
+			this.innerTextRendering = undefined
+			if (content) {
+				const rendered = renderMathJax("\\text{" + content + "}", 10, true)
+				this.innerTextRendering = new SVG.G().add(rendered.element)
+				this.innerTextRendering.addClass("pointerNone")
+				this.visualization.add(this.innerTextRendering)
+				for (const use of rendered.element.find("use")) {
+					const href = use.attr("href") ?? use.attr("xlink:href")
+					if (typeof href === "string" && href.startsWith("#")) this.innerTextDefinitions.add(href.slice(1))
+				}
+			}
+			this.renderedInnerText = content
+		}
+		if (this.innerTextRendering) {
+			this.innerTextRendering.untransform()
+			const box = this.innerTextRendering.bbox()
+			// bipoles/length sizes the instrument body, not its text font.
+			const rotation = this.componentVariant.options.some(option => option.name === "rotated instruments") ? -this.rotationDeg : 0
+			this.innerTextRendering.transform({ rotate: rotation, origin: [box.cx, box.cy], translate: [this.position.x - box.cx, this.position.y - box.cy] })
+			this.innerTextRendering.fill(defaultStroke)
+		}
+	}
+
+	private clearInnerTextDefinitions() {
+		for (const id of this.innerTextDefinitions) document.getElementById(id)?.remove()
+		this.innerTextDefinitions.clear()
 	}
 
 	protected recalculateSelectionVisuals(): void {
@@ -641,6 +738,7 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 			labelColor = this.labelColor.value.toString()
 		}
 		this.labelRendering?.fill(labelColor)
+		this.innerTextRendering?.fill(defaultStroke)
 	}
 
 	public isInsideSelectionRectangle(selectionRectangle: SVG.Box): boolean {
@@ -699,6 +797,11 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 		let data = super.toJson() as PathSymbolSaveObject
 		data.type = PathSymbolComponent.jsonID
 		data.id = this.referenceSymbol.tikzName
+		for (const [key, { property }] of this.windingMarks) {
+			const connection = property.value.key
+			if (connection !== "none") (data.windings ??= {})[key] = connection
+		}
+		if (this.innerTextProperty.value) data.innerText = this.innerTextProperty.value
 		if (this.bipoleThickness != null) data.bipoleThickness = this.bipoleThickness
 
 		if (this.componentVariant.options.length > 0) {
@@ -738,6 +841,10 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 	protected buildTikzCommand(command: TikzPathCommand): void {
 		super.buildTikzCommand(command)
 		let options: string[] = [this.referenceSymbol.tikzName]
+		for (const [key, { property }] of this.windingMarks) {
+			if (property.value.key !== "none") options.push(key + "=" + property.value.key)
+		}
+		if (this.innerTextProperty.value) options.push("t={" + this.innerTextProperty.value + "}")
 		if (this.bipoleThickness != null) options.push("/tikz/circuitikz/bipoles/thickness=" + this.bipoleThickness)
 		options.push(...this.referenceSymbol.optionsToStringArray(this.optionsFromProperties()))
 		if (this.mirror.value) {
@@ -769,6 +876,7 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 	}
 
 	public remove(): void {
+		this.clearInnerTextDefinitions()
 		this.thicknessSymbol?.remove()
 		SnapDragHandler.snapDrag(this, false)
 		this.resizable(false)
@@ -781,6 +889,8 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 	public copyForPlacement(): PathSymbolComponent {
 		const copy = new PathSymbolComponent(this.referenceSymbol)
 		copy.bipoleThickness = this.bipoleThickness
+		copy.innerTextProperty.value = this.innerTextProperty.value
+		for (const [key, { property }] of this.windingMarks) copy.windingMarks.get(key).property.value = property.value
 		copy.updateOptions()
 		return copy
 	}
@@ -792,7 +902,12 @@ export class PathSymbolComponent extends Currentable(Voltageable(PathLabelable(N
 	public applyJson(saveObject: PathSymbolSaveObject): void {
 		if (saveObject.bipoleThickness != null && (!Number.isFinite(saveObject.bipoleThickness) || saveObject.bipoleThickness < 0)) throw Error("Invalid bipole thickness")
 		this.bipoleThickness = saveObject.bipoleThickness
+		if (saveObject.innerText != null && typeof saveObject.innerText !== "string") throw Error("Invalid internal symbol text")
 		super.applyJson(saveObject)
+		this.innerTextProperty.value = saveObject.innerText ?? ""
+		for (const [key, { property }] of this.windingMarks) {
+			property.value = windingChoices.find(choice => choice.key === saveObject.windings?.[key]) ?? windingChoices[0]
+		}
 		let options = saveObject.options ?? []
 		this.setPropertiesFromOptions(this.referenceSymbol.getOptionsFromOptionNames(options))
 

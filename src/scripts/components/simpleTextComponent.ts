@@ -1,6 +1,14 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import {
 	CanvasController,
+	ChoiceEntry,
+	ChoiceProperty,
 	CircuitComponent,
 	ComponentSaveObject,
 	defaultStroke,
@@ -12,6 +20,18 @@ import {
 	TextProperty,
 } from "../internal"
 import { selectedBoxWidth } from "../utils/selectionHelper"
+
+const textAnchors = [
+	{ key: "center", name: "中心" },
+	{ key: "north", name: "上" },
+	{ key: "south", name: "下" },
+	{ key: "west", name: "左" },
+	{ key: "east", name: "右" },
+	{ key: "north west", name: "左上" },
+	{ key: "north east", name: "右上" },
+	{ key: "south west", name: "左下" },
+	{ key: "south east", name: "右下" },
+]
 
 const PX_PER_CM = 96 / 2.54
 const formatCoordinate = (value: number) => {
@@ -32,7 +52,7 @@ export type SimpleTextSaveObject = ComponentSaveObject & {
 	align?: "left" | "center" | "right"
 }
 
-/** A natural-width, center-anchored TikZ node; the content is preserved as LaTeX. */
+/** A natural-width TikZ text node with an editable anchor. */
 export class SimpleTextComponent extends CircuitComponent {
 	private static jsonID = "simpleText"
 	static {
@@ -40,11 +60,11 @@ export class SimpleTextComponent extends CircuitComponent {
 	}
 
 	public textProperty: TextProperty
+	private anchorProperty: ChoiceProperty<ChoiceEntry>
 	private xProperty: TextProperty
 	private yProperty: TextProperty
 	private rotationDeg = 0
 	private scaleState = new SVG.Point(1, 1)
-	private anchor = "center"
 	private innerSep?: number
 	private background?: string
 	private textColor?: string
@@ -53,21 +73,32 @@ export class SimpleTextComponent extends CircuitComponent {
 	private localBox = new SVG.Box()
 	private mathDefinitions = new Set<string>()
 
-	constructor() {
+	constructor(anchor = "center") {
 		super()
 		this.displayName = "简单文本"
-		// Keep this component's form limited to content and coordinates.
 		this.properties.clear()
 		this.textProperty = new TextProperty(
 			"内容",
 			"文本",
-			"默认以坐标为中心，导入代码可保留锚点。支持 LaTeX，例如 \\(U_1\\)、$I_2$、\\textbf{1}。",
+			"支持 LaTeX，例如 \\(U_1\\)、$I_2$、\\textbf{1}。",
 			undefined,
 			"simpletext:content"
 		)
 		this.textProperty.addChangeListener(() => this.renderText())
 		this.properties.add(PropertyCategories.text, new SectionHeaderProperty("文本"))
 		this.properties.add(PropertyCategories.text, this.textProperty)
+
+		const knownAnchor = textAnchors.find(choice => choice.key === anchor)
+		const initialAnchor = knownAnchor ?? { key: anchor, name: "原有锚点" }
+		this.anchorProperty = new ChoiceProperty(
+			"锚点",
+			knownAnchor ? textAnchors : [...textAnchors, initialAnchor],
+			initialAnchor,
+			"把文本的所选锚点对齐到下方坐标。",
+			"simpletext:anchor"
+		)
+		this.anchorProperty.addChangeListener(() => this.renderText())
+		this.properties.add(PropertyCategories.text, this.anchorProperty)
 
 		const coordinateValidator = (value: string) =>
 			value.trim() !== "" && Number.isFinite(Number(value)) ? "" : "请输入有限数值（单位 cm）。"
@@ -126,9 +157,10 @@ export class SimpleTextComponent extends CircuitComponent {
 		}
 		const sep = this.innerSep ?? 10 / 3 * 96 / 72.27
 		if (this.background) (this.componentVisualization as SVG.G).rect(box.w + 2 * sep, box.h + 2 * sep).move(box.x - sep, box.y - sep).fill(this.background).back()
+		const anchor = this.anchorProperty.value.key
 		const direction = new SVG.Point(
-			this.anchor.includes("east") ? 1 : this.anchor.includes("west") ? -1 : 0,
-			this.anchor.includes("north") ? -1 : this.anchor.includes("south") ? 1 : 0
+			anchor.includes("east") ? 1 : anchor.includes("west") ? -1 : 0,
+			anchor.includes("north") ? -1 : anchor.includes("south") ? 1 : 0
 		)
 		const center = direction.mul(new SVG.Point(box.w / 2 + sep, box.h / 2 + sep)).mul(-1)
 		this.componentVisualization.transform({ translate: [center.x - box.cx, center.y - box.cy] })
@@ -224,11 +256,10 @@ export class SimpleTextComponent extends CircuitComponent {
 		this.update()
 	}
 	public copyForPlacement(): SimpleTextComponent {
-		const copy = new SimpleTextComponent()
+		const copy = new SimpleTextComponent(this.anchorProperty.value.key)
 		copy.textProperty.value = this.textProperty.value
 		copy.rotationDeg = this.rotationDeg
 		copy.scaleState = this.scaleState.clone()
-		copy.anchor = this.anchor
 		copy.innerSep = this.innerSep
 		copy.textColor = this.textColor
 		copy.fontSize = this.fontSize
@@ -245,7 +276,8 @@ export class SimpleTextComponent extends CircuitComponent {
 			text: this.textProperty.value ?? "",
 		}
 		if (this.rotationDeg) data.rotation = this.rotationDeg
-		if (this.anchor != "center") data.anchor = this.anchor
+		const anchor = this.anchorProperty.value.key
+		if (anchor !== "center") data.anchor = anchor
 		if (this.innerSep != undefined) data.innerSep = this.innerSep
 		if (this.background) data.background = this.background
 		if (this.textColor) data.color = this.textColor
@@ -261,7 +293,6 @@ export class SimpleTextComponent extends CircuitComponent {
 		this.position = new SVG.Point(data.position)
 		this.rotationDeg = data.rotation ?? 0
 		this.scaleState = new SVG.Point(data.scale ?? { x: 1, y: 1 })
-		this.anchor = data.anchor ?? "center"
 		this.innerSep = data.innerSep
 		this.background = data.background
 		this.textColor = data.color
@@ -270,8 +301,8 @@ export class SimpleTextComponent extends CircuitComponent {
 		this.textProperty.value = data.text ?? ""
 		this.renderText()
 	}
-	public static fromJson(_data: SimpleTextSaveObject): SimpleTextComponent {
-		return new SimpleTextComponent()
+	public static fromJson(data: SimpleTextSaveObject): SimpleTextComponent {
+		return new SimpleTextComponent(data.anchor ?? "center")
 	}
 	public toTikzString(): string {
 		const options: string[] = []
@@ -279,7 +310,8 @@ export class SimpleTextComponent extends CircuitComponent {
 		if (this.textColor) options.push("text={rgb,255:red," + parseInt(this.textColor.slice(1, 3), 16) + ";green," + parseInt(this.textColor.slice(3, 5), 16) + ";blue," + parseInt(this.textColor.slice(5, 7), 16) + "}")
 		if (this.fontSize && /^(?:tiny|scriptsize|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge)$/.test(this.fontSize)) options.push("font=\\" + this.fontSize)
 		if (this.align) options.push("align=" + this.align)
-		if (this.anchor != "center") options.push("anchor=" + this.anchor)
+		const anchor = this.anchorProperty.value.key
+		if (anchor !== "center") options.push("anchor=" + anchor)
 		if (this.innerSep != undefined) options.push("inner sep=" + formatCoordinate(this.innerSep / PX_PER_CM) + "cm")
 		if (this.rotationDeg) options.push("rotate=" + this.rotationDeg)
 		if (this.scaleState.x !== 1) options.push("xscale=" + this.scaleState.x)

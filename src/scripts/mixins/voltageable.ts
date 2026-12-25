@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import {
 	AbstractConstructor,
@@ -500,33 +506,21 @@ export function Voltageable<TBase extends AbstractConstructor<PathComponent>>(Ba
 						}
 					}
 				} else {
+					if (isRaised) absVShift += above * 10
 					if (isRaised || options.isOpen) {
-						//raised voltages
-						let refHeight = 10
-						absVShift += above * refHeight
 						labelAnchor.x = 0
 						labelAnchor.y = 0
 					}
 
-					labPos = options.isOpen ? midTrans : midTrans.add(new SVG.Point(0, sizing.y + absVShift))
-					labPos = labPos.rotate(-angle, start, true)
-
-					Vfrom = Vfrom_flat.add(new SVG.Point(0, options.isOpen ? 0 : absVShift))
-					Vto = Vto_flat.add(new SVG.Point(0, options.isOpen ? 0 : absVShift))
-					if (isRaised || options.isOpen) {
-						//raised voltages
-						Vfrom.y = labPos.y
-						Vto.y = labPos.y
-					}
-
-					Vfrom = Vfrom.rotate(-angle, start, true)
-					Vto = Vto.rotate(-angle, start, true)
+					const labelHeight = options.isOpen ? 0 : sizing.y + absVShift
+					const signOffset = new SVG.Point(0, isRaised || options.isOpen ? labelHeight : absVShift)
+					labPos = midTrans.add(new SVG.Point(0, labelHeight)).rotate(-angle, start, true)
+					Vfrom = Vfrom_flat.add(signOffset).rotate(-angle, start, true)
+					Vto = Vto_flat.add(signOffset).rotate(-angle, start, true)
 
 					const plusBBox = plus.bbox()
 					const plusHalfSize = new SVG.Point(plusBBox.w / 2, plusBBox.h / 2)
-					const anchorOffset = plusHalfSize.add(
-						plusHalfSize.mul(options.isOpen ? new SVG.Point() : labelAnchor)
-					)
+					const anchorOffset = plusHalfSize.add(plusHalfSize.mul(labelAnchor))
 					if (directionBackwards) {
 						plus.transform({ translate: Vto.sub(anchorOffset) })
 						minus.transform({ translate: Vfrom.sub(anchorOffset) })

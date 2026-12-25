@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import {
 	ChoiceEntry,
@@ -174,7 +180,7 @@ export abstract class NodeComponent extends PositionLabelable(Nameable(CircuitCo
 			data.rotation = this.rotationDeg
 		}
 		if (this.scaleState && (this.scaleState.x != 1 || this.scaleState.y != 1)) {
-			data.scale = this.scaleState
+			data.scale = this.scaleState.clone()
 		}
 
 		return data

@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import { Modal } from "bootstrap"
 import {
@@ -305,6 +311,7 @@ export class AgentController {
 			return { ...this.document(), ...await this.persist() }
 		}
 		const before = this.saveFile(true)
+		const responseOptions = args.responseDetail === "summary" ? { includeComponents: false, includeSaveFile: false } : {}
 		const beforeLayout = method === "apply" && args.analyze !== false ? captureLayout(this.main.circuitComponents) : null
 		let diagnostics: ReturnType<typeof compareLayouts>
 		const previousRevisionCounter = this.revisionCounter, previousSerialized = this.serialized
@@ -324,7 +331,7 @@ export class AgentController {
 				const previous = this.main.circuitComponents.slice()
 				const imported = parsed.components.map(save => this.create(save))
 				if (args.snapToGrid !== false) alignComponentsToGrid(imported, this.gridSpacing())
-				gridAlignment = checkComponentsOnGrid(imported, this.gridSpacing())
+				gridAlignment = checkComponentsOnGrid(imported, this.gridSpacing(), 1e-4, args.responseDetail === "summary" ? 0 : 200)
 				if (args.replace) for (const component of previous) this.main.removeComponent(component)
 				EnvironmentVariableController.instance.captureSource(args.source, args.preamble || "", warnings, sourceOnly || (args.snapToGrid === false && (!previous.length || !!args.replace)), sourceOnly)
 			} else {
@@ -366,7 +373,7 @@ export class AgentController {
 		const changes = { createdIds: [...current.keys()].filter(id => !original.has(id)), deletedIds: [...original.keys()].filter(id => !current.has(id)),
 			modifiedIds: [...current.keys()].filter(id => original.has(id) && current.get(id) !== original.get(id)) }
 		if (args.dryRun && method === "apply") {
-			const proposed = { ...this.document(), revision: undefined }
+			const proposed = { ...this.document(responseOptions), revision: undefined }
 			let snapshot: ReturnType<AgentController["capturePreview"]>, previewWarning: string
 			try {
 				if (args.includePreview !== false) {
@@ -391,7 +398,7 @@ export class AgentController {
 		}
 		Undo.addState(before)
 		Undo.addState()
-		return { ...this.document(), diagnostics, changes, operationResults, warnings, ...(gridAlignment ? { gridAlignment } : {}), ...await this.persist() }
+		return { ...this.document(responseOptions), diagnostics, changes, operationResults, warnings, ...(gridAlignment ? { gridAlignment } : {}), ...await this.persist() }
 	}
 
 	/** Draw a faint coordinate grid behind the circuit, aligned with the canvas origin. */

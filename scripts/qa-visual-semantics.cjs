@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -45,24 +51,27 @@ module.exports = async function({call, page, sessionId, out, wrapper, compile}) 
   check('American source '+convention+' invert='+invert+' internal signs/save/export/reimport');
  }
  let row=0;
- for(const symbol of ['R','european voltage source'])for(const convention of ['old','noold','RP','EF'])for(const direction of ['>','<'])for(const vertical of [false,true]) {
+ for(const symbol of ['R','european voltage source','open'])for(const convention of ['old','noold','RP','EF'])for(const direction of ['>','<'])for(const vertical of [false,true]) {
   const body=`\\draw (0,0) to[${symbol},voltage dir=${convention},v^${direction}=$U$,voltage=american] ${vertical?'(0,3)':'(3,0)'};`;
   await imported(environment(body));
-  const sign=await page.evaluate(()=>{
+  const signs=await page.evaluate(()=>{
    const m=window.mainController,c=m.circuitComponents[0],paths=Array.from(c.voltageArrowRendering.find('path'));
    const plus=paths.find(p=>p.attr('d')==='M0 4.5 H9 M4.5 0V9');
    const minus=paths.find(p=>p.attr('d')==='M0 4.5 H9');
    if(!plus||!minus)return null;
    const a=plus.rbox(m.canvasController.canvas),b=minus.rbox(m.canvasController.canvas),p=c.getReferencePoints();
-   return (a.cx-b.cx)*(p[1].x-p[0].x)+(a.cy-b.cy)*(p[1].y-p[0].y);
+   const dx=p[1].x-p[0].x,dy=p[1].y-p[0].y;
+   const normalDistance=box=>((box.cx-p[0].x)*dy-(box.cy-p[0].y)*dx)/Math.hypot(dx,dy);
+   return {polarity:(a.cx-b.cx)*dx+(a.cy-b.cy)*dy, offsets:[normalDistance(a),normalDistance(b)]};
   });
-  assert(sign!==null && Number.isFinite(sign),'Missing voltage signs');
+  assert(signs!==null && Number.isFinite(signs.polarity),'Missing voltage signs');
   const reversed=direction==='<';
-  const conventionReverses=symbol==='R'?['old','RP'].includes(convention):['RP','EF'].includes(convention);
-  assert.equal(sign>0,reversed!==conventionReverses,body+' sign projection='+sign);
+  const conventionReverses=symbol==='european voltage source'?['RP','EF'].includes(convention):['old','RP'].includes(convention);
+  assert.equal(signs.polarity>0,reversed!==conventionReverses,body+' sign projection='+signs.polarity);
+  if(symbol==='open') assert(signs.offsets.every(offset=>Math.abs(offset)<0.01),body+' sign offset='+signs.offsets);
   const text=await exported();assert(text.includes('voltage dir='+convention));
   check(symbol+' '+convention+' v'+direction+' '+(vertical?'vertical':'horizontal')+' actual SVG polarity');
-  if(!vertical){
+  if(!vertical && symbol!=='open'){
    const y=-row*2.2;
    matrix.push(`\\node[anchor=east] at (-0.5,${y}) {${symbol==='R'?'R':'V'} ${convention} ${direction==='>'?'forward':'backward'}};`);
    matrix.push(`\\draw (0,${y}) to[${symbol},voltage dir=${convention},v^${direction}=$U$,voltage=american] (3,${y});`);

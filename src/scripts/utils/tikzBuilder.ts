@@ -1,4 +1,28 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
+
+export const enAmpOutputPlusPosition = 0.55
+export const enAmpOutputPlusCommand = String.raw`node[anchor=center, transform shape=false, inner sep=0pt] at ($ (\tikzlastnode.center)!${enAmpOutputPlusPosition}!(\tikzlastnode.out) $) {$+$}`
+
+const enAmpTextEscapes = {
+	"#": "\\#", "$": "\\$", "%": "\\%", "&": "\\&", "_": "\\_",
+	"{": "\\{", "}": "\\}", "~": "\\textasciitilde{}", "^": "\\textasciicircum{}", "\\": "\\textbackslash{}",
+	"[": "\\char91\\relax", "]": "\\char93\\relax", "(": "\\char40\\relax", ")": "\\char41\\relax",
+}
+
+export function encodeEnAmpText(text: string): string {
+	return [...text].map(character => enAmpTextEscapes[character] ?? character).join("")
+}
+
+export function decodeEnAmpText(tex: string): string {
+	return tex.replace(/\\(?:[#$%&_{}]|(?:textasciitilde|textasciicircum|textbackslash)\{\}|char(?:40|41|91|93)\\relax)/g,
+		(token) => Object.keys(enAmpTextEscapes).find(character => enAmpTextEscapes[character] === token) ?? token)
+}
 
 export type TikzNodeCommand = {
 	options: string[]

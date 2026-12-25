@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import {
 	bboxFromPoints,
@@ -549,6 +555,10 @@ export class WireComponent extends Strokable(PathComponent) {
 
 			viz.center(point.x, point.y)
 		}
+	}
+
+	protected get endpointIndices(): readonly [number, number] | undefined {
+		return this.referencePoints.length >= 2 ? [0, this.referencePoints.length - 1] : undefined
 	}
 
 	public rotate(angleDeg: number): void {

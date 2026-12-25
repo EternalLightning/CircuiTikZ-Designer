@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import {
 	CircuitComponent,
@@ -102,6 +108,9 @@ export class PlotComponent extends WireComponent {
 	}
 	public resizable(_enabled?: boolean): void {
 		/* Use formula/domain fields, not independent sample handles. */
+	}
+	protected get endpointIndices(): undefined {
+		return undefined
 	}
 	public toJson(): PlotSaveObject {
 		return { ...super.toJson(), type: "plot", plot: structuredClone(this.definition) }

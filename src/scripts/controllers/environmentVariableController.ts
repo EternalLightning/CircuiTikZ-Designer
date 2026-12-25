@@ -1,5 +1,11 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import { ButtonGridProperty, ChoiceEntry, ChoiceProperty, MainController, SectionHeaderProperty } from "../internal"
-import { TikzSourceDocument, sceneSignature, validateSourceDocument } from "../utils/tikzDocument"
+import { TikzSourceDocument, sceneSignature, validateSourceDocument, importDiagnostics } from "../utils/tikzDocument"
 
 export type StylePreset = "default" | "american" | "european"
 
@@ -159,9 +165,14 @@ export class EnvironmentVariableController {
 
 	public sourceStatus() {
 		// Version 1 baselines use raw toJson() values; JSON cloning changes SVG.Number objects.
-		return this.sourceDocument ? { available: true, mode: this.sourceDocument.mode, sourceOnly: !!this.sourceDocument.sourceOnly,
-			matchesCanvas: this.sourceDocument.baseline === sceneSignature(MainController.instance.circuitComponents.map(c => c.toJson())) && this.sourceDocument.settingsBaseline === JSON.stringify(this.globalSettings),
-			warnings: this.sourceDocument.importWarnings } : { available: false, matchesCanvas: false }
+		if (!this.sourceDocument) return { available: false, matchesCanvas: false, canvasUnchangedSinceImport: false }
+		const canvasUnchangedSinceImport = this.sourceDocument.baseline === sceneSignature(MainController.instance.circuitComponents.map(c => c.toJson())) && this.sourceDocument.settingsBaseline === JSON.stringify(this.globalSettings)
+		return { available: true, mode: this.sourceDocument.mode, sourceOnly: !!this.sourceDocument.sourceOnly,
+			// Legacy alias retained for existing clients; this is an edit detector only.
+			matchesCanvas: canvasUnchangedSinceImport, canvasUnchangedSinceImport,
+			fidelity: { status: this.sourceDocument.sourceOnly ? "source-only" : this.sourceDocument.importWarnings.length ? "partial" : "unverified",
+				visualVerification: "not-performed", scope: "import-snapshot", diagnostics: importDiagnostics(this.sourceDocument.importWarnings) },
+			warnings: this.sourceDocument.importWarnings }
 	}
 	public getOriginalSource(): string {
 		if (!this.sourceDocument) throw Error("当前图纸没有已保留的导入源码。")

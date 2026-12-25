@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import "@svgdotjs/svg.panzoom.js"
 import {
@@ -85,6 +91,7 @@ export class CanvasController {
 	 * set this to the input element where a drag started to prevent the svg canvas from stealing the focus off the input element
 	 */
 	public draggingFromInput: HTMLElement = null
+	public leftAltPressed = false
 
 	/**
 	 * Create the canvas controller.
@@ -109,6 +116,7 @@ export class CanvasController {
 		const panFactor = 20
 		let body = document.getElementsByTagName("body")[0]
 		document.addEventListener("keydown", (ev) => {
+			if (ev.code === "AltLeft") this.leftAltPressed = true
 			// pan canvas manually/ move selection slightly
 			if (!ev.key) {
 				return
@@ -137,6 +145,12 @@ export class CanvasController {
 					this.movePaper({ detail: {} } as CustomEvent)
 				}
 			}
+		})
+		document.addEventListener("keyup", (ev) => {
+			if (ev.code === "AltLeft") this.leftAltPressed = false
+		})
+		window.addEventListener("blur", () => {
+			this.leftAltPressed = false
 		})
 
 		this.onResizeCanvas()

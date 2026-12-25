@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import {
 	CanvasController,
@@ -116,11 +122,12 @@ export class SnapDragHandler {
 		const draggedPoint = CanvasController.eventToPoint(ev.detail.event, false).add(this.dragOffset)
 
 		// calculate where the selection/component should be placed
-		let shiftKey = ev.detail.event.shiftKey
-		let destination =
-			shiftKey ? draggedPoint : SnapController.instance.snapPoint(draggedPoint, this.componentReference)
+		const { shiftKey, altKey } = ev.detail.event
+		const freeMove = shiftKey || (altKey && CanvasController.instance.leftAltPressed)
+		const destination =
+			freeMove ? draggedPoint : SnapController.instance.snapPoint(draggedPoint, this.componentReference)
 
-		SnapController.instance.showSnapPoints(!shiftKey)
+		SnapController.instance.showSnapPoints(!freeMove)
 
 		let parent: CircuitComponent = getHighestParentGroup(this.componentReference)
 

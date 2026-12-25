@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import * as SVG from "@svgdotjs/svg.js"
 import {
 	basicDirections,
@@ -65,6 +71,10 @@ export class PolygonComponent extends PositionLabelable(Strokable(Fillable(PathC
 			trackedSnappingPoints: this.snappingPoints,
 			additionalSnappingPoints: [],
 		}
+	}
+
+	protected get endpointIndices(): undefined {
+		return undefined
 	}
 
 	public recalculateSnappingPoints(matrix?: SVG.Matrix): void {

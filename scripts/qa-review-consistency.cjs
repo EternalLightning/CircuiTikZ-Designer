@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 // Real MCP imports and local XeLaTeX render comparisons, with source files read-only.
 const fs=require('node:fs'), path=require('node:path'), http=require('node:http');
 const crypto=require('node:crypto'), {pathToFileURL}=require('node:url'), {spawnSync}=require('node:child_process');

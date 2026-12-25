@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 // Styles for the canvas
 
 svg.mainCanvas {
@@ -7,6 +13,19 @@ svg.mainCanvas {
 
 .pointerNone {
 	pointer-events: none;
+}
+
+.node-scale-edge {
+	pointer-events: stroke;
+	touch-action: none;
+	vector-effect: non-scaling-stroke;
+	stroke: var(--bs-cyan);
+	stroke-width: 9px;
+	stroke-opacity: 0;
+
+	&:hover {
+		stroke-opacity: 0.3;
+	}
 }
 
 .draggable {

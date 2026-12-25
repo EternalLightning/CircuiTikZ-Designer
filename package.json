@@ -18,6 +18,8 @@
 	"source": "src/pages/index.html",
 	"scripts": {
 		"build": "parcel build --public-url ./",
+		"postbuild": "node scripts/package-legal.mjs",
+		"licenses": "npm run build",
 		"update": "npx npm-check-updates -u",
 		"prepack": "npm run build",
 		"start": "parcel serve",

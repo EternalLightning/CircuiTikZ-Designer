@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 // Real MCP -> isolated Edge -> preview/export -> local LaTeX comparison evidence.
 const fs = require('node:fs');
 const path = require('node:path');

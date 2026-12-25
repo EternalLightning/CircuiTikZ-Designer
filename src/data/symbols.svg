@@ -14223,7 +14223,7 @@
 						<g fill="#000" stroke="none">
 							<use ns0:href="#node_en-amp_a" x="-34.75112" y="-39.85351" transform="translate(64.5169 86.62157)scale(1.33333)"/>
 							<use ns0:href="#node_en-amp_b" x="-34.75112" y="-39.85351" transform="translate(64.5169 112.0202)scale(1.33333)"/>
-							<g transform="translate(82.79955 68.48712)scale(1.33333)">
+							<g fill="var(--en-amp-default-text, #000)" transform="translate(82.79955 68.48712)scale(1.33333)">
 								<use ns0:href="#node_en-amp_c" x="-38.06868" y="-39.85351"/>
 								<use ns0:href="#node_en-amp_d" x="-30.2232" y="-39.85351"/>
 							</g>
@@ -31099,7 +31099,7 @@
 				<pin name="END" x="15.87408"/>
 			</variant>
 		</component>
-		<component type="path" display="Auto-transformer source" tikz="oosourcetrans" group="Sources and generators" shape="oosourcetransshape" class="sources" fillable="True" source="isVoltage">
+		<component type="path" display="三相变压器（双圆）" tikz="oosourcetrans" group="Inductors" shape="oosourcetransshape" class="sources" fillable="True" source="isVoltage">
 			<variant x="16.40544" y="10.0557" viewBox="0 0 32.81084 20.11138" for="path_oosourcetrans">
 				<pin name="START" x="-15.87408"/>
 				<pin name="END" x="15.87408"/>
@@ -31109,7 +31109,7 @@
 				<pin name="END" x="15.87408"/>
 			</variant>
 		</component>
-		<component type="path" display="Transformer with three windings" tikz="ooosource" group="Sources and generators" shape="ooosourceshape" class="sources" fillable="True" source="isVoltage">
+		<component type="path" display="三绕组变压器（三圆）" tikz="ooosource" group="Inductors" shape="ooosourceshape" class="sources" fillable="True" source="isVoltage">
 			<variant x="15.45298" y="16.40494" viewBox="0 0 30.90589 32.80983" for="path_ooosource">
 				<pin name="START" x="-14.92138"/>
 				<pin name="END" x="14.92137"/>
@@ -31143,18 +31143,24 @@
 			<variant x="16.13977" y="16.13978" viewBox="0 0 32.27951 32.27951" for="path_ammeter">
 				<pin name="START" x="-15.87407"/>
 				<pin name="END" x="15.87408"/>
+				<pin name="north" y="-14.28658"/>
+				<pin name="south" y="14.28657"/>
 			</variant>
 		</component>
 		<component type="path" display="Volt meter" tikz="voltmeter" group="Instruments" shape="voltmetershape" class="instruments" fillable="True">
 			<variant x="16.13977" y="16.13978" viewBox="0 0 32.27951 32.27951" for="path_voltmeter">
 				<pin name="START" x="-15.87407"/>
 				<pin name="END" x="15.87408"/>
+				<pin name="north" y="-14.28658"/>
+				<pin name="south" y="14.28657"/>
 			</variant>
 		</component>
 		<component type="path" display="Ohm meter" tikz="ohmmeter" group="Instruments" shape="ohmmetershape" class="instruments" fillable="True">
 			<variant x="16.13977" y="16.13978" viewBox="0 0 32.27951 32.27951" for="path_ohmmeter">
 				<pin name="START" x="-15.87407"/>
 				<pin name="END" x="15.87408"/>
+				<pin name="north" y="-14.28658"/>
+				<pin name="south" y="14.28657"/>
 			</variant>
 		</component>
 		<component type="path" display="Generic round meter" tikz="rmeter" group="Instruments" shape="rmetershape" class="instruments" fillable="True">
@@ -31164,11 +31170,15 @@
 			<variant x="16.40544" y="16.40544" viewBox="0 0 32.81084 32.81084" for="path_rmeter">
 				<pin name="START" x="-15.87408"/>
 				<pin name="END" x="15.87408"/>
+				<pin name="north" y="-15.87408"/>
+				<pin name="south" y="15.87408"/>
 			</variant>
 			<variant x="16.40544" y="16.40544" viewBox="0 0 32.81084 32.81084" for="path_rmeter_rotated-instruments">
 				<option name="rotated instruments"/>
 				<pin name="START" x="-15.87408"/>
 				<pin name="END" x="15.87408"/>
+				<pin name="north" y="-15.87408"/>
+				<pin name="south" y="15.87408"/>
 			</variant>
 		</component>
 		<component type="path" display="Generic round meter with arrow" tikz="rmeterwa" group="Instruments" shape="rmeterwashape" class="instruments" fillable="True">
@@ -31178,11 +31188,15 @@
 			<variant x="31.74819" y="31.74819" viewBox="0 0 63.49634 63.49634" for="path_rmeterwa">
 				<pin name="START" x="-15.87409"/>
 				<pin name="END" x="15.87408"/>
+				<pin name="north" y="-15.87409"/>
+				<pin name="south" y="15.87408"/>
 			</variant>
 			<variant x="31.74819" y="31.74819" viewBox="0 0 63.49634 63.49634" for="path_rmeterwa_rotated-instruments">
 				<option name="rotated instruments"/>
 				<pin name="START" x="-15.87409"/>
 				<pin name="END" x="15.87408"/>
+				<pin name="north" y="-15.87409"/>
+				<pin name="south" y="15.87408"/>
 			</variant>
 		</component>
 		<component type="path" display="Generic square meter" tikz="smeter" group="Instruments" shape="smetershape" class="instruments" fillable="True">

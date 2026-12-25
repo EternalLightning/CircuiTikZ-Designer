@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 export type TikzSourceDocument = {
 	version: 1
 	source: string
@@ -7,6 +13,16 @@ export type TikzSourceDocument = {
 	baseline?: string
 	settingsBaseline?: string
 	sourceOnly?: boolean
+}
+
+/** Warnings describe known conversion limits, never a proof of visual equivalence. */
+export function importDiagnostics(warnings: string[]) {
+	return warnings.map(message => ({
+		code: message.includes("use as bounding box") ? "LAYOUT_BOUNDS_NOT_CONVERTED" :
+			message.includes("plot") ? "PLOT_NOT_CONVERTED" :
+			message.includes("节点 label") ? "NODE_LABEL_PLACEMENT_APPROXIMATED" : "IMPORT_LIMITATION",
+		severity: "warning" as const, message,
+	}))
 }
 
 /** Selection and automation IDs are not drawing edits. Stable across JSON round trips. */

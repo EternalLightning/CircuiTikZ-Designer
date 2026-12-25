@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -58,6 +64,10 @@ const httpServer = http.createServer((req, res) => {
     assert.equal(toolList.length, 16);
     for (const name of ['designer_find_components','designer_get_component','designer_get_connections','designer_select','designer_check_layout']) assert(toolList.some(tool=>tool.name===name));
     assert(toolList.every(tool => tool.inputSchema.type === 'object'));
+    const importTool = toolList.find(tool => tool.name === 'designer_import_tikz');
+    assert.deepEqual(importTool.inputSchema.properties.responseDetail.enum, ['full','summary']);
+    assert.deepEqual(importTool.outputSchema.properties.sourceStatus.properties.fidelity.properties.status.enum, ['unverified','partial','source-only']);
+    assert(importTool.outputSchema.properties.error.properties.code.enum.includes('REVISION_CONFLICT'));
     check('Official SDK MCP negotiation and tool schemas');
     async function call(name, args = {}, expectError = false) {
       const response = await client.callTool({name, arguments:args});
@@ -330,7 +340,14 @@ const httpServer = http.createServer((req, res) => {
     check('Manual browser edits invalidate stale agent revisions');
     await page.reload({waitUntil:'domcontentloaded'});
     await page.waitForFunction(() => document.getElementById('mcpButton')?.textContent.includes('已连接'), null, {timeout:60000});
-    sessions = (await call('designer_status')).sessions;
+    // Welcome on the new socket can precede the old socket's close event.
+    // Wait for eventual disconnection, without weakening the routing assertions.
+    const cleanupDeadline = Date.now() + 5000;
+    do {
+      sessions = (await call('designer_status')).sessions;
+      if (sessions.length === 1 && sessions[0].sessionId !== sessionId) break;
+      await page.waitForTimeout(50);
+    } while (Date.now() < cleanupDeadline);
     assert.equal(sessions.length, 1);
     const disconnected = sessionId;
     sessionId = sessions[0].sessionId;

@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import { mkdtemp, readFile, writeFile, rm, mkdir, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, delimiter, isAbsolute, join, resolve, sep } from "node:path"

@@ -10,7 +10,7 @@ MCP 新增 `designer_compile`，可用本地 TeX 编译当前图形或保留源�
 
 已补充数学表达式编译缓存、曲线采样复用，以及 MCP 轻量读取、导出/编译版本校验、编译排队与取消。实测数据、缺陷修复和整库验收见 [优化报告](TIKZ_OPTIMIZATION_REPORT.md)。
 
-[![License](https://img.shields.io/github/license/circuit2tikz/circuitikz-designer)](LICENSE)
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 ![GitHub last commit (dev)](https://img.shields.io/github/last-commit/circuit2tikz/circuitikz-designer/dev)
 ![GitHub commit activity (dev)](https://img.shields.io/github/commit-activity/m/circuit2tikz/circuitikz-designer/dev)
 ![GitHub Issues or Pull Requests](https://img.shields.io/github/issues/circuit2tikz/circuitikz-designer)
@@ -80,3 +80,16 @@ You can post feature requests and discuss them on the [discussions](https://gith
 ### Contribute code/component implementations
 
 Fork the repo, and create a pull request. Please always test your code thoroughly!
+
+
+## 许可证与再分发
+
+本项目及本分支的程序修改采用 **GNU GPL 第 3 版（仅限该版本，`GPL-3.0-only`）**，全文见 [LICENSE](LICENSE)。允许在该许可证条件下使用、修改和再分发，包括商业用途；本程序不提供任何担保，详情见许可证第 15–17 节。
+
+原作者署名保持不变：Copyright © 2025 Philipp Wiedemann, Manuel Kirzinger, Christof Pfannenmüller。本分支由 EternalLightning 维护，包含独立于上游的修改；来源与修改日期见 [NOTICE.md](NOTICE.md)。第三方库、字体和图标继续遵循其各自的许可证，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，不能一概改标 GPL。
+
+再分发源码时保留版权、许可、免责声明及修改说明，并附上 LICENSE。再分发构建后的 JavaScript 或部署包时，须按 GPLv3 第 6 节提供该构建版本的完整对应源码（含修改、构建脚本与安装说明）。仅给出上游仓库链接不足以提供本分支修改的源码。通过网络提供构建下载时，应在同一位置提供对应源码的等价访问方式。
+
+运行 `npm ci`、`npm run build` 后，`dist/` 包含 `legal/`（GPL、项目声明、第三方许可原文）和 `source/`（从当前工作文件复制的对应源码及构建说明）。发布时整体保留并提供这些目录；不要只复制压缩后的 JS/CSS。`source/` 是本次构建快照，不依赖修改是否已提交 Git。构建还会读取已安装 npm 依赖的许可证；未安装或许可文件缺失会使构建失败。可选 MCP 的源码和锁文件也随快照提供；若另外分发其依赖，先运行 `npm --prefix mcp ci`，再运行 `npm run build`，使构建产物、对应源码和许可保持同步。
+
+贡献者保留其版权；本分支接收的贡献按 GPL-3.0-only 提交。[CLA.md](CLA.md) 区分了上游历史 CLA 与本分支的贡献规则，不将上游的专有授权安排扩展为本分支的权利。绘图输出不会仅因使用 GPL 工具而自动适用 GPL；输出中若包含第三方材料，仍须遵循相应材料的许可。

@@ -1,3 +1,20 @@
+# Contributions to this fork
+
+Contributors retain their copyright. Contributions submitted to this fork are
+provided under GPL-3.0-only, consistent with LICENSE. Contributors must have
+the right to submit their work and retain applicable third-party notices.
+No additional proprietary sublicensing grant is requested by this fork.
+
+The historical upstream CLA is reproduced below to preserve its provenance.
+Its reference to the "project owner" concerns the upstream project's own
+contribution process. This document does not assert that this fork's maintainer
+has received any upstream contributor's additional licensing rights, or that
+upstream code can be distributed by this fork under a proprietary license.
+
+---
+
+## Historical upstream text
+
 # Contributor License Agreement (CLA)
 
 By submitting a contribution to this project, I agree that:

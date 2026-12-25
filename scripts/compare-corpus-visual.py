@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+# Modified fork; license notice added 2026-10-30.
+
 """Build inspectable comparison sheets without changing any captured image."""
 from PIL import Image, ImageChops, ImageDraw
 from pathlib import Path

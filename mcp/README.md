@@ -137,7 +137,15 @@ npm start
 
 `designer_list_symbols` 的 `shapeExamples` 还提供可直接创建的 `arc`、`bezier` 和 `plot` 存档示例。调用 `designer_apply_operations` 时，将选定示例放入 `{"op":"create","component":示例}`。原生存档坐标使用 px、y 向下；公式中的 `\x` 及导出 TikZ 使用数学坐标。
 
-无法可视化转换的完整文档可以使用 `mode: source`。该模式要求空画布或 `replace: true`，保存原文但不建立画布对象。`designer_export` 的 `format: source` 返回保留的环境定义和上次导入源码；`format: tikz` 继续从当前模型生成代码。`sourceStatus` 报告源码是否存在、是否为源码模式、是否与导入后的画布基线一致，以及导入警告。画布修改不会改写源码快照。原文、环境和基线随原生 JSON、保存及撤销历史保存。
+无法可视化转换的完整文档可以使用 `mode: source`。该模式要求空画布或 `replace: true`，保存原文但不建立画布对象。`designer_export` 的 `format: source` 返回保留的环境定义和上次导入源码；`format: tikz` 继续从当前模型生成代码。画布修改不会改写源码快照。原文、环境和基线随原生 JSON、保存及撤销历史保存。
+
+`sourceStatus.canvasUnchangedSinceImport` 仅表示画布仍符合导入时记录的基线。旧字段 `matchesCanvas` 保留为同义兼容字段，**不能据此判定原始 TeX 与画布保真一致**。`sourceStatus.fidelity.status` 在没有已知警告时为 `unverified`，有转换警告时为 `partial`，纯源码模式为 `source-only`；`visualVerification: not-performed` 表示接口没有完成视觉验证。`fidelity.diagnostics` 返回结构化的已知转换限制（`code`、`severity`、`message`），范围是上次导入快照，不评价后续人工修改。无警告和编译通过也不保证保真。
+
+`designer_import_tikz` 和 `designer_apply_operations` 支持 `responseDetail: summary`：省略返回文档中的 `components` 与 `saveFile`，保留 revision、数量、变更 ID、警告、源码状态和诊断；dryRun 的 `proposed` 同样精简。导入的 `gridAlignment` 保留计数，省略逐点 issues（有遗漏时 `truncated: true`），需要明细时调用 `designer_check_grid`。默认 `full` 保持既有行为。连续 AI 操作建议请求 summary，再按返回 ID 精确读取必要对象，避免反复传回整幅图及源码基线。
+
+以上桥接工具同时提供 MCP `structuredContent` 和兼容旧客户端的 JSON 文本，PNG 继续作为 image 内容返回。结构化输出声明字段类型；成功时服务校验必要字段，错误结果允许仅含 `error: {code, message, recovery}`。错误代码包括 `REVISION_CONFLICT`、`IMPORT_WARNINGS`、`SESSION_UNAVAILABLE`、`OUTCOME_UNKNOWN`、`OUTPUT_EXISTS` 和兜底 `REQUEST_FAILED`，原有错误文本仍保留。revision 冲突或结果未知时先读取当前文档，不直接重放写入。`designer_compile` 使用其既有编译结果和错误协议。
+
+已支持 `sV/sI` 正弦源、独立的 currents 约定、随 resistor 约定切换的 `vR/pR`、节点 `label=方向:内容`、`plot (...) node[...] {...}` 及仪表的 `t={...}`。仪表文字随元件保存、移动和导出，可通过实际属性 ID `symbol:innerText` 修改。`use as bounding box` 不再生成可见外框，但固定排版边界尚未转换，需查看警告或导出原始 source 使用。
 
 `designer_compile` 的参数示例：
 
@@ -448,3 +456,8 @@ npm run test:mcp
 源码包保留网页源码、MCP 服务及本说明、两份依赖锁文件、构建/测试脚本、示例、元件 XML schema 和必要配置。解压后从本文的 npm ci 开始安装，目录可自行选择。
 
 包内不带 node_modules、.qa-tools、.git、编辑器目录、Parcel 缓存、dist 编译结果、测试截图/结果、日志或本机环境文件。npm run build 可重新生成 dist。若改用本地 HTTP 服务托管 dist，MCP_APP_URL 应同步修改；不要用 file:// 打开页面作为 MCP 连接入口。
+
+
+## 许可证
+
+MCP 服务是本项目的一部分，采用 `GPL-3.0-only`；见 [LICENSE](../LICENSE)、[修改声明](../NOTICE.md) 和 [第三方许可](../THIRD_PARTY_NOTICES.md)。不提供担保。再分发时保留许可与声明，并按 GPLv3 提供对应源码（包括 `server.mjs`、`bridge.mjs`、编译队列、锁文件及安装说明）。依赖保留其各自许可证。

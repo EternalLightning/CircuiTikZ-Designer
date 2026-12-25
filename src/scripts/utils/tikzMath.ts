@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 /** A bounded PGF math subset. Compiles expressions without JavaScript eval or TeX execution. */
 type Variables = Record<string, number>
 export type TikzMathEvaluator = (variables?: Variables) => number | null

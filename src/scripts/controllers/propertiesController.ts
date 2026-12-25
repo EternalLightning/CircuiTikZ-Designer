@@ -1,3 +1,9 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ * Part of CircuiTikZ-Designer; see LICENSE and NOTICE.md for copyright and origin.
+ * Modified fork; license notice added 2026-10-30.
+ */
+
 import {
 	AlignmentMode,
 	ButtonGridProperty,
@@ -8,6 +14,7 @@ import {
 	EnvironmentVariableController,
 	GroupComponent,
 	MainController,
+	PathComponent,
 	SectionHeaderProperty,
 	SelectionController,
 	Undo,
@@ -22,6 +29,7 @@ export type FormEntry = {
 
 export enum PropertyCategories {
 	manipulation,
+	coordinates,
 	ordering,
 	options,
 	fill,
@@ -299,6 +307,7 @@ export class PropertyController {
 	private setForm(component: CircuitComponent) {
 		this.propertiesEntries.classList.remove("d-none")
 		this.propertiesTitle.innerText = component.displayName
+		if (component instanceof PathComponent) component.addEndpointProperties()
 		this.propertiesEntries.append(...component.properties.sorted().map((property) => property.getHTMLElement()))
 	}
 
